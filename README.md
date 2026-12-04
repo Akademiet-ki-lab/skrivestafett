@@ -46,7 +46,10 @@ git push -u origin main
 | `RETENTION_DAYS` | dager før gamle økter slettes (standard 30) | nei |
 
 4. **Deploy.** Tabellene opprettes automatisk ved første forespørsel.
-5. Sjekk at `https://<prosjekt>.vercel.app/api/health` svarer `{"ok":true,"db":"postgres"}`, og åpne `/teacher`.
+5. Åpne `https://<prosjekt>.vercel.app/api/health`. Den svarer `"ok": true` når alt er på plass, og ellers står det i `problems` hva som mangler (database, lærerpassord). Åpne deretter `/teacher`.
+   - Hvis Neon ble koblet til med et prefiks (f.eks. `STORAGE_DATABASE_URL`), finner appen den selv. `dbEnvVar` viser hvilken variabel som brukes.
+   - Husk at miljøvariabler bare gjelder nye deploys. Endrer du dem, må du deploye på nytt (**Deployments → Redeploy**).
+   - Test med elever på **Production-adressen**. Preview-adresser er låst bak Vercel-innlogging, så elevene får en innloggingsside i stedet for appen.
 
 ### 3. Test med mange brukere
 
@@ -88,6 +91,12 @@ I lobbyen kan læreren legge til opptil 120 testelever (🤖). De fyller ut sine
 
 Elevens tekst lagres automatisk. Ved tidsfrist brukes det som er skrevet, også uten at eleven har trykket **Lever**. Elever som mister forbindelsen eller laster siden på nytt, fortsetter der de var. To elever med samme fornavn må skille seg, for eksempel «Emma K.».
 
+Lærersiden viser en QR-kode og en lenke med koden ferdig utfylt. Lokalt viser den maskinens adresse på nettverket i stedet for `localhost`.
+
+En elev kan bare fortsette fra den enheten og nettleseren de logget inn med. Bytter eleven enhet (tomt batteri, annen nettleser), trykker læreren **↻** ved navnet. Da kan eleven logge inn igjen med samme navn, og den gamle enheten mister tilgangen. Uten dette kunne hvem som helst med koden ta over en klassekamerats tekst.
+
+Skjuler eller retter læreren et bidrag mens en runde pågår, ser elevene endringen med en gang.
+
 ## Filer
 
 ```
@@ -96,6 +105,7 @@ lib/app.js          API: innlogging, elever, lærerhandlinger
 lib/db.js           Postgres (Neon / PGlite) og tabeller
 lib/game.js         Tilfeldig tildeling og testelever
 public/             Frontend
+public/vendor/      qrcode-generator (MIT, Kazuhiko Arase) for QR-koden
 scripts/loadtest.js Belastningstest og ende-til-ende-kontroll
 scripts/migrate.js  Oppretter tabeller manuelt (valgfritt)
 dev-server.js       Lokal server

@@ -137,7 +137,8 @@
       return;
     }
 
-    const key = state.status + ':' + state.round + ':' + I18N.lang;
+    // Antall tidligere bidrag er med i nøkkelen, så skrivevisningen tegnes på nytt hvis læreren fjerner et bidrag helt.
+    const key = [state.status, state.round, I18N.lang, state.work ? state.work.previous.length : ''].join(':');
     if (state.status === 'writing' && state.work) {
       if (viewKey === key && $('#ta')) {
         applyWritingUi();
@@ -238,7 +239,7 @@
         <p><b>${first ? t('firstPrompt') : t('continuePrompt')}</b></p>
         ${
           w.previous.length
-            ? `<div class="muted">${t('textSoFar')}</div><div class="story">${storyHtml(w.previous)}</div>`
+            ? `<div class="muted">${t('textSoFar')}</div><div class="story" id="story">${storyHtml(w.previous)}</div>`
             : ''
         }
         <label for="ta">${t('yourParagraph')}</label>
@@ -284,6 +285,12 @@
     $('#submittedMsg').hidden = !submitted;
     const topic = $('#topicText');
     if (topic) topic.textContent = state.topic;
+    // Læreren kan skjule eller rette tidligere bidrag mens runden pågår. Vis endringen med en gang.
+    const story = $('#story');
+    if (story && state.work) {
+      const html = storyHtml(state.work.previous);
+      if (story.innerHTML !== html) story.innerHTML = html;
+    }
     updateWordCount();
     updateTimer();
   }
