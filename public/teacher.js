@@ -13,6 +13,7 @@
   let editing = null; // { textId, round }
   let settingsOpen = false;
   let currentView = 'list';
+  let lanHosts = []; // lokalt: maskinens adresser på nettverket, siden elevene ikke kan bruke "localhost"
 
   // ---------- Hjelpere ----------
 
@@ -71,6 +72,33 @@
 
   window.addEventListener('hashchange', route);
 
+  function loadLanHosts() {
+    if (!/^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname)) return;
+    api('/api/teacher/me')
+      .then((d) => {
+        lanHosts = d.lanHosts || [];
+        if (currentView === 'session' && ts) renderSession();
+      })
+      .catch(() => {});
+  }
+
+  // Adressen elevene skal åpne, med koden ferdig utfylt.
+  function joinLink(code) {
+    let base = location.origin;
+    if (lanHosts.length && /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname)) {
+      base = location.protocol + '//' + lanHosts[0] + (location.port ? ':' + location.port : '');
+    }
+    return base + '/?kode=' + encodeURIComponent(code);
+  }
+
+  function qrSvg(text) {
+    if (typeof qrcode !== 'function') return '';
+    const qr = qrcode(0, 'M');
+    qr.addData(text);
+    qr.make();
+    return qr.createSvgTag({ cellSize: 6, margin: 2, scalable: true, alt: text });
+  }
+
   function route() {
     stopPolling();
     ts = null;
@@ -104,6 +132,7 @@
       e.preventDefault();
       try {
         await api('/api/teacher/login', { method: 'POST', body: JSON.stringify({ password: $('#k').value }) });
+        loadLanHosts();
         route();
       } catch (er) {
         renderLogin(errText(er));
@@ -357,10 +386,19 @@
           if (s.words > 0) title += ` · ${t('words', { n: s.words })}`;
         }
         const rm = ts.status === 'lobby' ? `<button data-rm="${s.id}" title="${esc(t('remove'))}">×</button>` : '';
-        return `<span class="chip ${cls}" title="${esc(title)}">${s.bot ? '🤖 ' : ''}${esc(s.name)}${mark}${rm}</span>`;
+        let rejoin = '';
+        if (!s.bot) {
+          rejoin = s.rejoin
+            ? `<button class="rejoin on" data-rejoin="${s.id}:0" title="${esc(t('rejoinPending'))}">🔓</button>`
+            : `<button class="rejoin" data-rejoin="${s.id}:1" title="${esc(t('allowRejoin'))}">↻</button>`;
+        }
+        if (s.rejoin) title = t('rejoinPending') + (title ? ' · ' + title : '');
+        return `<span class="chip ${cls}" title="${esc(title)}">${s.bot ? '🤖 ' : ''}${esc(s.name)}${mark}${rejoin}${rm}</span>`;
       })
       .join('');
-    return chips || `<span class="muted">${t('noStudentsYet')}</span>`;
+    return chips
+      ? chips + `<p class="hint" style="flex-basis:100%;margin:6px 0 0">${t('rejoinHint')}</p>`
+      : `<span class="muted">${t('noStudentsYet')}</span>`;
   }
 
   function partHtml(tx, p) {
@@ -395,14 +433,18 @@
   function renderSession() {
     if (currentView !== 'session' || !ts) return;
     const snap = snapshot();
-    const urls = [location.origin];
     const s = ts;
+    const link = joinLink(s.code);
     app.innerHTML = `
-      <div class="card center">
-        <div class="muted">${t('joinAt')}</div>
-        <div><b>${urls.map(esc).join(' &nbsp;·&nbsp; ')}</b></div>
-        <div class="muted">${t('code')}</div>
-        <div class="big-code">${esc(s.code)}</div>
+      <div class="card join-card">
+        <div class="qr">${qrSvg(link)}</div>
+        <div>
+          <div class="muted">${t('joinAt')}</div>
+          <div class="join-link"><b>${esc(link.replace(/^https?:\/\//, ''))}</b></div>
+          <div class="muted" style="margin-top:8px">${t('code')}</div>
+          <div class="big-code">${esc(s.code)}</div>
+          <div class="actions"><button id="copyLink" class="small secondary">${t('copyLink')}</button></div>
+        </div>
       </div>
 
       ${s.topic ? `<div class="topic"><b>${t('topic')}</b>${esc(s.topic)}</div>` : ''}
@@ -424,7 +466,7 @@
         <div class="row">
           <div>
             <label for="set-rounds">${t('contributionsLabel')}</label>
-            <select id="set-rounds" ${s.status === 'lobby' ? '' : 'disabled'}>
+            <select id="set-rounds" data-keep ${s.status === 'lobby' ? '' : 'disabled'}>
               ${[3, 4, 5].map((n) => `<option ${n === s.rounds ? 'selected' : ''}>${n}</option>`).join('')}
             </select>
           </div>
@@ -481,6 +523,20 @@
     on('#addBots', () => act({ type: 'addBots', count: Number($('#bots-n').value) || 1 }));
     on('#removeBots', () => act({ type: 'removeBots' }));
     on('#download', download);
+    on('#copyLink', async (e) => {
+      try {
+        await navigator.clipboard.writeText(joinLink(ts.code));
+        e.target.textContent = t('copied');
+      } catch (er) {
+        prompt(t('copyLink'), joinLink(ts.code));
+      }
+    });
+    app.querySelectorAll('[data-rejoin]').forEach((b) =>
+      b.addEventListener('click', () => {
+        const [studentId, allow] = b.dataset.rejoin.split(':');
+        act({ type: 'allowRejoin', studentId, allow: allow === '1' });
+      })
+    );
     on('#saveSettings', () =>
       act({
         type: 'settings',
@@ -544,5 +600,6 @@
 
   $('#title').textContent = t('teacherTitle');
   $('#logout').textContent = t('teacherLogout');
+  loadLanHosts();
   route();
 })();
